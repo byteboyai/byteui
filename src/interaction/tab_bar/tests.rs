@@ -17,6 +17,8 @@ struct Harness {
     active: Option<u32>,
     width: f32,
     epoch: u64,
+    /// `Some(reserve)` = 按内容收缩宽度(`fit_content`)。
+    fit: Option<f32>,
     tree: Tree,
     node: layout::Node,
 }
@@ -28,6 +30,7 @@ impl Harness {
             active,
             width,
             epoch: 0,
+            fit: None,
             tree: Tree::empty(),
             node: layout::Node::new(Size::ZERO),
         };
@@ -47,9 +50,11 @@ impl Harness {
                 closable: true,
             })
             .collect();
-        TabBar::new(tabs, self.active, |event| event)
-            .drag_epoch(self.epoch)
-            .into()
+        let bar = TabBar::new(tabs, self.active, |event| event).drag_epoch(self.epoch);
+        match self.fit {
+            Some(reserve) => bar.fit_content(reserve).into(),
+            None => bar.into(),
+        }
     }
 
     /// 重建控件、比对控件树并重新布局,返回控件本身。
@@ -152,6 +157,8 @@ fn moved(to: Point) -> Event {
 fn pressing_close_emits_close_only() {
     let mut h = Harness::new(&[1, 2], Some(1), 600.0);
     let at = h.close_of(1);
+    // 光标要先移到 × 上(见 `a_close_press_without_moving_onto_it_only_selects`)。
+    h.send(moved(at), at);
     let mut got = h.send(left_press(), at);
     got.extend(h.send(left_release(), at));
     assert_eq!(got, vec![TabBarEvent::Close(2)]);
@@ -160,7 +167,10 @@ fn pressing_close_emits_close_only() {
 #[test]
 fn pressing_a_tab_selects_and_dragging_moves_it() {
     let mut h = Harness::new(&[1, 2], Some(1), 600.0);
-    let (a, b) = (h.center_of(0), h.center_of(1));
+    let (a, b) = (h.center_of(0), {
+        let c = h.tab_bounds(1).center();
+        Point::new(c.x + 1.0, c.y)
+    });
     assert_eq!(h.send(left_press(), a), vec![TabBarEvent::Select(1)]);
     assert_eq!(
         h.send(moved(b), b),
@@ -244,4 +254,137 @@ fn the_active_tab_stays_visible_when_the_bar_gets_narrower() {
     h.width = 90.0;
     h.relayout();
     assert!(h.tab_bounds(7).width > 0.0, "选中页签被挤出了可见区");
+}
+
+fn wheel(y: f32) -> Event {
+    Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+    })
+}
+
+fn visible(h: &Harness, count: usize) -> Vec<bool> {
+    (0..count).map(|i| h.tab_bounds(i).width > 0.0).collect()
+}
+
+#[test]
+fn the_wheel_scrolls_the_strip_and_the_position_sticks() {
+    let mut h = Harness::new(&[1, 2, 3, 4, 5, 6], Some(1), 120.0);
+    assert!(h.tab_bounds(0).width > 0.0);
+    let over = h.tab_bounds(0).center();
+    h.send(wheel(-1.0), over);
+    h.relayout();
+    assert_eq!(h.tab_bounds(0).width, 0.0, "向后滚一格,第一个页签移出");
+    // 下一帧同样的输入:不能被"选中页签必须可见"拉回去。
+    h.relayout();
+    assert_eq!(h.tab_bounds(0).width, 0.0);
+    h.send(wheel(1.0), over);
+    h.relayout();
+    assert!(h.tab_bounds(0).width > 0.0, "向前滚回来");
+}
+
+#[test]
+fn the_wheel_does_nothing_when_every_tab_fits() {
+    let mut h = Harness::new(&[1, 2], Some(1), 600.0);
+    let over = h.tab_bounds(0).center();
+    h.send(wheel(-1.0), over);
+    h.relayout();
+    assert_eq!(visible(&h, 2), vec![true, true]);
+}
+
+#[test]
+fn a_narrower_bar_still_reveals_the_active_tab_after_scrolling() {
+    let ids: Vec<u32> = (1..=8).collect();
+    let mut h = Harness::new(&ids, Some(8), 400.0);
+    let over = h.tab_bounds(7).center();
+    for _ in 0..3 {
+        h.send(wheel(1.0), over);
+        h.relayout();
+    }
+    h.width = 90.0;
+    h.relayout();
+    assert!(h.tab_bounds(7).width > 0.0);
+}
+
+#[test]
+fn dragging_only_swaps_once_the_cursor_passes_the_midpoint() {
+    let mut h = Harness::new(&[1, 2], Some(1), 600.0);
+    let a = h.center_of(0);
+    h.send(left_press(), a);
+    let second = h.tab_bounds(1);
+    let before = Point::new(second.x + 2.0, second.center_y());
+    assert_eq!(h.send(moved(before), before), vec![TabBarEvent::DragStart]);
+    let past = Point::new(second.center_x() + 2.0, second.center_y());
+    assert_eq!(
+        h.send(moved(past), past),
+        vec![TabBarEvent::Move { id: 1, to: 1 }]
+    );
+}
+
+#[test]
+fn dragging_left_swaps_past_the_midpoint_too() {
+    let mut h = Harness::new(&[1, 2], Some(2), 600.0);
+    let b = h.center_of(1);
+    h.send(left_press(), b);
+    let first = h.tab_bounds(0);
+    let before = Point::new(first.x + first.width - 2.0, first.center_y());
+    assert_eq!(h.send(moved(before), before), vec![TabBarEvent::DragStart]);
+    let past = Point::new(first.center_x() - 2.0, first.center_y());
+    assert_eq!(
+        h.send(moved(past), past),
+        vec![TabBarEvent::Move { id: 2, to: 0 }]
+    );
+}
+
+#[test]
+fn dragging_at_the_edge_keeps_scrolling() {
+    let mut h = Harness::new(&[1, 2, 3, 4, 5, 6], Some(1), 120.0);
+    let a = h.center_of(0);
+    h.send(left_press(), a);
+    let edge = Point::new(118.0, h.tab_bounds(0).center_y());
+    h.send(moved(edge), edge);
+    let start = Instant::now();
+    for step in 1..=3u32 {
+        h.update(
+            Event::Window(window::Event::RedrawRequested(
+                start + std::time::Duration::from_millis(200 * u64::from(step)),
+            )),
+            mouse::Cursor::Available(edge),
+        );
+        h.relayout();
+    }
+    assert_eq!(h.tab_bounds(0).width, 0.0, "拖到右边缘应自动向后滚");
+}
+
+#[test]
+fn fit_content_shrinks_to_the_tabs_and_leaves_room_at_the_end() {
+    let mut h = Harness::new(&[1, 2], Some(1), 600.0);
+    h.fit = Some(36.0);
+    h.relayout();
+    let two = {
+        let b = h.tab_bounds(1);
+        b.x + b.width
+    };
+    let width = Layout::new(&h.node).bounds().width;
+    assert!(
+        (width - two).abs() < 0.5,
+        "两个页签放得下时宽度就是内容宽 {width} {two}"
+    );
+    let ids: Vec<u32> = (1..=12).collect();
+    let mut many = Harness::new(&ids, Some(1), 300.0);
+    many.fit = Some(36.0);
+    many.relayout();
+    let width = Layout::new(&many.node).bounds().width;
+    assert!(
+        width <= 264.0 && width > 264.0 - 80.0,
+        "放不下时尽量占满 300 - 36,实际 {width}"
+    );
+}
+
+#[test]
+fn a_close_press_without_moving_onto_it_only_selects() {
+    let mut h = Harness::new(&[1, 2], Some(1), 600.0);
+    let at = h.close_of(1);
+    // 例如关掉前一个页签后,光标没动、第二个页签滑到了光标下:这一下只选中它。
+    let got = h.send(left_press(), at);
+    assert_eq!(got, vec![TabBarEvent::Select(2)]);
 }

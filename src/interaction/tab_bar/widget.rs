@@ -12,7 +12,7 @@ use iced_widget::core::{
 use iced_widget::{Space, container, text};
 
 use super::TabBarEvent;
-use super::state::State;
+use super::state::{LayoutKey, State};
 use crate::feedback::tooltip::controlled_tooltip;
 use crate::interaction::panel_tabs::{
     PANEL_TAB_PAD_LEFT, PANEL_TAB_PAD_X, PANEL_TAB_PAD_Y, close_color, combined_hover,
@@ -27,6 +27,12 @@ const TAB_GAP: f32 = 4.0;
 const SLOT_GAP: f32 = 2.0;
 /// 前缀与标题之间的间距。
 const PREFIX_GAP: f32 = 4.0;
+/// 拖拽到栏左右边缘这么近时自动滚动。
+const EDGE_ZONE: f32 = 24.0;
+/// 边缘自动滚动一格的间隔。
+const AUTO_SCROLL_INTERVAL: Duration = Duration::from_millis(120);
+/// 触控板每滚这么多像素算一格。
+const WHEEL_PIXELS_PER_STEP: f32 = 30.0;
 /// 淡入动画的帧间隔。
 const FRAME: Duration = Duration::from_millis(16);
 /// 每个页签固定占 4 个子控件槽。
@@ -65,6 +71,8 @@ where
     active: Option<Id>,
     on_event: F,
     epoch: u64,
+    /// `Some(reserve)`:宽度按页签内容收缩,并在右端留出 `reserve` 像素给紧跟其后的控件。
+    fit_reserve: Option<f32>,
 }
 
 impl<'a, Id, M, F, R> TabBar<'a, Id, M, F, R>
@@ -115,12 +123,20 @@ where
             active,
             on_event,
             epoch: 0,
+            fit_reserve: None,
         }
     }
 
     /// 宿主在别处(如原生网页视图上)收到松手时递增,控件据此结束拖拽。
     pub fn drag_epoch(mut self, epoch: u64) -> Self {
         self.epoch = epoch;
+        self
+    }
+
+    /// 宽度按页签内容收缩(放不下时占满可用宽),而不是总占满整行。`reserve_end` 是紧跟在页签栏
+    /// 右侧的控件(如"新建标签"按钮)需要的宽度,页签栏不会占用它。
+    pub fn fit_content(mut self, reserve_end: f32) -> Self {
+        self.fit_reserve = Some(reserve_end.max(0.0));
         self
     }
 
@@ -156,7 +172,7 @@ where
         &mut self,
         tree: &mut Tree,
         layout: Layout<'l>,
-        mut f: impl FnMut(&mut El<'a, M, R>, &mut Tree, Layout<'l>),
+        mut f: impl FnMut(usize, usize, &mut El<'a, M, R>, &mut Tree, Layout<'l>),
     ) {
         for (index, tab_layout) in layout.children().enumerate() {
             if tab_layout.bounds().width <= 0.0 {
@@ -166,6 +182,8 @@ where
                 if self.present(index, slot) {
                     let at = index * SLOTS + slot;
                     f(
+                        index,
+                        slot,
                         &mut self.children[at],
                         &mut tree.children[at],
                         tab_layout.child(slot),
@@ -229,11 +247,16 @@ where
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Shrink)
+        let width = if self.fit_reserve.is_some() {
+            Length::Shrink
+        } else {
+            Length::Fill
+        };
+        Size::new(width, Length::Shrink)
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &R, limits: &layout::Limits) -> layout::Node {
-        let available = limits.max().width;
+        let available = (limits.max().width - self.fit_reserve.unwrap_or(0.0)).max(0.0);
         let unbounded =
             layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, limits.max().height));
 
@@ -278,17 +301,30 @@ where
             .as_ref()
             .and_then(|id| ids.iter().position(|other| other == id))
             .unwrap_or(0);
-        // 没有手动滚动入口,选中页签必须始终看得见:每次布局都把它滚入可见区
-        // (已可见则起点不动)。面板被拖窄、标题变长同样会把它挤出去,不能只在选中项变化时处理。
-        if let Some(target) = self
-            .active
-            .as_ref()
-            .and_then(|active| ids.iter().position(|id| id == active))
-        {
-            first = tab_window_reveal(&widths, TAB_GAP, available, first, target);
+        // 选中页签、页签列表、可用宽度或页签宽度任何一项变了,就把选中页签滚入可见区
+        // (面板被拖窄、标题变长同样会把它挤出去);其余时候保留滚轮滚出的位置。
+        let key = LayoutKey {
+            active: self.active.clone(),
+            ids: ids.clone(),
+            available: available.to_bits(),
+            widths: widths.iter().map(|w| w.to_bits()).collect(),
+        };
+        if state.layout_key.as_ref() != Some(&key) {
+            if state.layout_key.as_ref().is_none_or(|old| old.ids != ids) {
+                state.close_armed = None;
+            }
+            if let Some(target) = self
+                .active
+                .as_ref()
+                .and_then(|active| ids.iter().position(|id| id == active))
+            {
+                first = tab_window_reveal(&widths, TAB_GAP, available, first, target);
+            }
+            state.layout_key = Some(key);
         }
         let window = tab_window(&widths, TAB_GAP, available, first);
         state.first = ids.get(window.first).cloned();
+        state.overflow = window.visible_end - window.first < ids.len();
 
         let mut x = 0.0;
         let tabs = measured
@@ -322,7 +358,12 @@ where
             })
             .collect();
 
-        let size = limits.resolve(Length::Fill, Length::Shrink, Size::new(x, height));
+        let size = if self.fit_reserve.is_some() {
+            let content = (x - TAB_GAP).max(0.0).min(available);
+            limits.resolve(Length::Shrink, Length::Shrink, Size::new(content, height))
+        } else {
+            limits.resolve(Length::Fill, Length::Shrink, Size::new(x, height))
+        };
         layout::Node::with_children(size, tabs)
     }
 
@@ -337,7 +378,22 @@ where
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        self.for_visible(tree, layout, |child, state, child_layout| {
+        let hit = self.hit(layout, cursor);
+        let epoch = self.epoch;
+        let dragging = tree.state.downcast_ref::<State<Id>>().dragging();
+        // 整个页签(不只是标题文字)悬停都该弹标题 tooltip:对标题子控件,光标在页签上时
+        // 把光标"挪"到标题中心给它;拖拽中不弹。
+        self.for_visible(tree, layout, |index, slot, child, state, child_layout| {
+            let cursor = if slot == TITLE {
+                match hit {
+                    Some((hovered, _)) if hovered == index && !dragging => {
+                        mouse::Cursor::Available(child_layout.bounds().center())
+                    }
+                    _ => mouse::Cursor::Unavailable,
+                }
+            } else {
+                cursor
+            };
             child.as_widget_mut().update(
                 state,
                 event,
@@ -350,10 +406,7 @@ where
             );
         });
 
-        let hit = self.hit(layout, cursor);
-        let epoch = self.epoch;
         let state = tree.state.downcast_mut::<State<Id>>();
-
         // 每次调用都按当前光标重算,不靠"移入/移出"这种会漏的边沿事件。
         for (index, tab) in self.tabs.iter().enumerate() {
             let on_title = hit.is_some_and(|(i, on_close)| i == index && !on_close);
@@ -366,24 +419,85 @@ where
         }
         if cursor.position().is_none() {
             state.pressed_close = None;
+            state.close_armed = None;
             if let Some(ended) = state.release() {
                 shell.publish((self.on_event)(ended));
             }
         }
+
+        let bounds = layout.bounds();
+        // 拖拽确认后光标靠近栏左/右边缘:-1 向前、1 向后自动滚动。
+        let edge = match cursor.position() {
+            Some(at)
+                if state.dragging()
+                    && state.overflow
+                    && at.y >= bounds.y - bounds.height
+                    && at.y <= bounds.y + 2.0 * bounds.height =>
+            {
+                if at.x < bounds.x + EDGE_ZONE {
+                    -1
+                } else if at.x > bounds.x + bounds.width - EDGE_ZONE {
+                    1
+                } else {
+                    0
+                }
+            }
+            _ => 0,
+        };
 
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 if state.advance() {
                     shell.request_redraw_at(*now + FRAME);
                 }
+                if edge == 0 {
+                    state.last_auto = None;
+                } else {
+                    let due = state.last_auto.is_none_or(|last| {
+                        now.saturating_duration_since(last) >= AUTO_SCROLL_INTERVAL
+                    });
+                    if due {
+                        state.last_auto = Some(*now);
+                        if scroll_by(state, &self.ids(), edge) {
+                            shell.invalidate_layout();
+                        }
+                    }
+                    shell.request_redraw_at(*now + FRAME);
+                }
                 return;
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if state.overflow => {
+                if cursor.is_over(bounds) {
+                    let d = match *delta {
+                        mouse::ScrollDelta::Lines { x, y } => {
+                            let d = if x.abs() > y.abs() { x } else { y };
+                            // 向下/向右滚 = 向后(页签起点后移)。
+                            -d * WHEEL_PIXELS_PER_STEP
+                        }
+                        mouse::ScrollDelta::Pixels { x, y } => {
+                            -(if x.abs() > y.abs() { x } else { y })
+                        }
+                    };
+                    state.wheel_acc += d;
+                    let steps = (state.wheel_acc / WHEEL_PIXELS_PER_STEP) as i32;
+                    state.wheel_acc -= steps as f32 * WHEEL_PIXELS_PER_STEP;
+                    if steps != 0 {
+                        if scroll_by(state, &self.ids(), steps) {
+                            shell.invalidate_layout();
+                            shell.request_redraw();
+                        }
+                        shell.capture_event();
+                    }
+                }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if !shell.is_event_captured() =>
             {
                 if let (Some((index, on_close)), Some(at)) = (hit, cursor.position()) {
                     let id = self.tabs[index].id.clone();
-                    if on_close {
+                    // × 只在光标曾移到它上面时才算:关掉前一个页签后布局滑动、光标没动,
+                    // 下一下点击只选中滑过来的页签,不会误关它。
+                    if on_close && state.close_armed.as_ref() == Some(&id) {
                         state.pressed_close = Some(id);
                     } else {
                         shell.publish((self.on_event)(TabBarEvent::Select(id.clone())));
@@ -405,9 +519,31 @@ where
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let Some(at) = cursor.position() {
-                    let over = hit.map(|(index, _)| (&self.tabs[index].id, index));
+                    state.close_armed = hit
+                        .filter(|(_, on_close)| *on_close)
+                        .map(|(index, _)| self.tabs[index].id.clone());
+                    // 只有光标越过目标页签的中点才换位:宽窄不同的页签换位后光标仍压在
+                    // 目标上,不会来回抖动。
+                    let source = state
+                        .pressed_id()
+                        .and_then(|id| self.tabs.iter().position(|t| &t.id == id));
+                    let over = hit.and_then(|(index, _)| {
+                        let past = match source {
+                            Some(from) if index > from => {
+                                at.x > layout.child(index).bounds().center_x()
+                            }
+                            Some(from) if index < from => {
+                                at.x < layout.child(index).bounds().center_x()
+                            }
+                            _ => true,
+                        };
+                        past.then(|| (&self.tabs[index].id, index))
+                    });
                     for event in state.drag_to(at, over) {
                         shell.publish((self.on_event)(event));
+                    }
+                    if edge != 0 {
+                        shell.request_redraw();
                     }
                 }
             }
@@ -526,7 +662,7 @@ where
     ) {
         operation.container(None, layout.bounds());
         operation.traverse(&mut |operation| {
-            self.for_visible(tree, layout, |child, state, child_layout| {
+            self.for_visible(tree, layout, |_, _, child, state, child_layout| {
                 child
                     .as_widget_mut()
                     .operate(state, child_layout, renderer, operation);
@@ -562,6 +698,21 @@ where
             .collect();
         (!overlays.is_empty()).then(|| overlay::Group::with_children(overlays).overlay())
     }
+}
+
+/// 把滚动起点向前(负)/向后(正)挪 `steps` 个页签;起点没变返回 `false`。
+fn scroll_by<Id: Clone + Eq + Hash>(state: &mut State<Id>, ids: &[Id], steps: i32) -> bool {
+    if ids.is_empty() {
+        return false;
+    }
+    let current = state
+        .first
+        .as_ref()
+        .and_then(|id| ids.iter().position(|other| other == id))
+        .unwrap_or(0);
+    let next = (current as i64 + i64::from(steps)).clamp(0, ids.len() as i64 - 1) as usize;
+    state.first = Some(ids[next].clone());
+    next != current
 }
 
 /// 前一个槽位决定与下一个之间的间距。

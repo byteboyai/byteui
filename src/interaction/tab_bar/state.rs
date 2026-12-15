@@ -45,6 +45,16 @@ struct Drag<Id> {
     confirmed: bool,
 }
 
+/// 上一次布局时影响"选中页签是否可见"的全部输入;任何一项变了才重新把选中页签滚入可见区,
+/// 其余时候保留用户滚轮滚出的位置。
+#[derive(Debug, PartialEq)]
+pub(crate) struct LayoutKey<Id> {
+    pub(crate) active: Option<Id>,
+    pub(crate) ids: Vec<Id>,
+    pub(crate) available: u32,
+    pub(crate) widths: Vec<u32>,
+}
+
 #[derive(Debug)]
 pub(crate) struct State<Id> {
     hover: HashMap<Id, Hover>,
@@ -53,6 +63,15 @@ pub(crate) struct State<Id> {
     drag_lost: bool,
     /// 横向滚动的起始页签 ID;页签列表换了或它被关掉时回到最左。
     pub(crate) first: Option<Id>,
+    pub(crate) layout_key: Option<LayoutKey<Id>>,
+    /// 页签放不下(有页签在窗口外),滚轮和拖拽到边缘才有意义。
+    pub(crate) overflow: bool,
+    /// 触控板像素滚动的累计量。
+    pub(crate) wheel_acc: f32,
+    /// 光标曾移到这个页签的 × 上;关掉页签后布局滑动、光标没动时,不让点击落到新滑来的 ×。
+    pub(crate) close_armed: Option<Id>,
+    /// 拖拽到边缘时上一次自动滚动的时间。
+    pub(crate) last_auto: Option<std::time::Instant>,
     /// 控件子树当前对应的页签顺序(`diff` 用来按 ID 重排)。
     pub(crate) tree_ids: Vec<Id>,
     /// 左键在哪个页签的 × 上按下;同一个 × 上松开才算关闭。
@@ -66,6 +85,11 @@ impl<Id> Default for State<Id> {
             drag: None,
             drag_lost: false,
             first: None,
+            layout_key: None,
+            overflow: false,
+            wheel_acc: 0.0,
+            close_armed: None,
+            last_auto: None,
             tree_ids: Vec::new(),
             pressed_close: None,
         }
@@ -76,6 +100,13 @@ impl<Id: Clone + Eq + Hash> State<Id> {
     pub(crate) fn retain(&mut self, ids: &[Id]) {
         let keep: HashSet<&Id> = ids.iter().collect();
         self.hover.retain(|id, _| keep.contains(id));
+        if self
+            .close_armed
+            .as_ref()
+            .is_some_and(|id| !keep.contains(id))
+        {
+            self.close_armed = None;
+        }
         if self.drag.as_ref().is_some_and(|d| !keep.contains(&d.id)) {
             self.drag_lost |= self.drag.take().is_some_and(|d| d.confirmed);
         }
@@ -115,6 +146,11 @@ impl<Id: Clone + Eq + Hash> State<Id> {
             epoch,
             confirmed: false,
         });
+    }
+
+    /// 按下后正在拖的页签(不论是否已越过确认阈值)。
+    pub(crate) fn pressed_id(&self) -> Option<&Id> {
+        self.drag.as_ref().map(|d| &d.id)
     }
 
     pub(crate) fn dragging(&self) -> bool {
