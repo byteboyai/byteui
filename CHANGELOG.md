@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- 修复 `interaction::tab_bar::TabBar`:面板变窄或标题变长时选中页签会被挤出可见区;现在每次布局都保证选中页签可见。
+
 ## 0.5.3
 
 - 新增 `interaction::tab_bar::TabBar`:整条页签栏控件,悬停/拖拽/横向滚动按页签稳定 ID 存在控件内,交互以 `TabBarEvent<Id>` 回给宿主;既有 `panel_tabs` 不变。
