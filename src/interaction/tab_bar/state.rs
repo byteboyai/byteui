@@ -30,7 +30,11 @@ fn target(on: bool) -> f32 {
 /// 每拍走剩余距离的一半,差得足够小就直接到位。
 fn step(t: f32, goal: f32) -> f32 {
     let next = t + (goal - t) * 0.5;
-    if (goal - next).abs() < 0.01 { goal } else { next }
+    if (goal - next).abs() < 0.01 {
+        goal
+    } else {
+        next
+    }
 }
 
 #[derive(Debug)]
@@ -52,6 +56,10 @@ pub(crate) struct State<Id> {
     /// 上一次布局时的页签列表与选中项,变化时才自动滚入。
     pub(crate) ids: Vec<Id>,
     pub(crate) active: Option<Id>,
+    /// 控件子树当前对应的页签顺序(`diff` 用来按 ID 重排)。
+    pub(crate) tree_ids: Vec<Id>,
+    /// 左键在哪个页签的 × 上按下;同一个 × 上松开才算关闭。
+    pub(crate) pressed_close: Option<Id>,
 }
 
 impl<Id> Default for State<Id> {
@@ -63,6 +71,8 @@ impl<Id> Default for State<Id> {
             first: 0,
             ids: Vec::new(),
             active: None,
+            tree_ids: Vec::new(),
+            pressed_close: None,
         }
     }
 }
@@ -86,7 +96,9 @@ impl<Id: Clone + Eq + Hash> State<Id> {
     }
 
     pub(crate) fn progress(&self, id: &Id) -> (f32, f32) {
-        self.hover.get(id).map_or((0.0, 0.0), |h| (h.title, h.close))
+        self.hover
+            .get(id)
+            .map_or((0.0, 0.0), |h| (h.title, h.close))
     }
 
     pub(crate) fn animating(&self) -> bool {

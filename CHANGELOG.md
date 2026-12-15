@@ -7,6 +7,7 @@
 
 ## 未发布
 
+- 新增 `interaction::tab_bar::TabBar`:整条页签栏控件,悬停/拖拽/横向滚动按页签稳定 ID 存在控件内,交互以 `TabBarEvent<Id>` 回给宿主;既有 `panel_tabs` 不变。
 - **行为变化:** `theme::icon_size` 的缩放入口统一走 `normalize_scale`:非有限数(NaN/±∞)、零和负数一律拒绝并保留原有效值,有限正数钳制到 `[SCALE_MIN, SCALE_MAX]`。此前 `set_scale(f32::NAN)` 会把 NaN 写入全局缩放,环境变量 `BYTEUI_ICON_SCALE=99` 会直接超出上限。
 - 新增公开纯函数 `theme::icon_size::normalize_scale(f32) -> Option<f32>`,供宿主在写入前后复用同一套校验。
 - `init_scale` 现在把有效的环境覆盖**物化**到运行时状态,初始化后 accessor 不再逐次读进程环境;`reset_scale` 回到本次启动的环境覆盖,没有覆盖时回到当前 token 基准(运行时 `set_theme` 换 token 后仍然跟随,不会被启动值冻结)。落盘格式不变。

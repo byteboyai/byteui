@@ -2,6 +2,11 @@
 //! 应用不持有任何页签交互状态。
 
 mod state;
+#[cfg(test)]
+mod tests;
+mod widget;
+
+pub use widget::{Tab, TabBar};
 
 /// 页签栏发给宿主的事件。一律带页签 ID,不带下标;宿主找不到 ID 时忽略即可。
 #[derive(Debug, Clone, PartialEq)]
