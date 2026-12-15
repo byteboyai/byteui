@@ -1,11 +1,6 @@
 # Changelog
 
-## 0.5.2
-
-- 新增 `IconKind::NotebookTabs`（Lucide notebook-tabs），供 Digger 写字台入口使用；既有 API 不变。
-- 候选组合检查补齐 `dozer-file-io` 与 `dozer-git-runtime` 的同源映射，覆盖当前共享库依赖闭包。
-
-## 未发布
+## 0.5.3
 
 - 新增 `interaction::tab_bar::TabBar`:整条页签栏控件,悬停/拖拽/横向滚动按页签稳定 ID 存在控件内,交互以 `TabBarEvent<Id>` 回给宿主;既有 `panel_tabs` 不变。
 - **行为变化:** `theme::icon_size` 的缩放入口统一走 `normalize_scale`:非有限数(NaN/±∞)、零和负数一律拒绝并保留原有效值,有限正数钳制到 `[SCALE_MIN, SCALE_MAX]`。此前 `set_scale(f32::NAN)` 会把 NaN 写入全局缩放,环境变量 `BYTEUI_ICON_SCALE=99` 会直接超出上限。
@@ -17,6 +12,13 @@
 - **行为变化:** `theme::color` 改为单锁 `ThemeSnapshot { colors, scheme, source, revision }`。`set_theme` 不再把任意 palette 当成命名方案:来源标记为 `PaletteSource::Custom`,明暗提示按 `bg` 亮度推导;`set_scheme` 仍标记 `PaletteSource::Named`。新增 `current_snapshot()` / `revision()`;旧 `current()` / `current_scheme()` 转发到快照,签名不变。
 - 新增 `layout::panel_heading::PanelHeading`:图标 + 标题 + 可选尾部操作 + 统一行高/可选分割线的最小组合接口,供两产品收敛重复的面板标题行。
 - 新增测试共用串行设施 `theme::test_support::lock_global_state`,color/icon_size/region 的全局状态测试共用同一把锁。
+
+## 0.5.2
+
+- 新增 `IconKind::NotebookTabs`（Lucide notebook-tabs），供 Digger 写字台入口使用；既有 API 不变。
+- 候选组合检查补齐 `dozer-file-io` 与 `dozer-git-runtime` 的同源映射，覆盖当前共享库依赖闭包。
+
+## 未发布
 
 ## 0.5.0
 
