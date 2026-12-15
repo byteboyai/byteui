@@ -51,8 +51,8 @@ pub(crate) struct State<Id> {
     drag: Option<Drag<Id>>,
     /// 已确认的拖拽因页签消失而丢弃,还没告诉宿主。
     drag_lost: bool,
-    /// 横向滚动的起始页签下标。
-    pub(crate) first: usize,
+    /// 横向滚动的起始页签 ID;页签列表换了或它被关掉时回到最左。
+    pub(crate) first: Option<Id>,
     /// 上一次布局时的页签列表与选中项,变化时才自动滚入。
     pub(crate) ids: Vec<Id>,
     pub(crate) active: Option<Id>,
@@ -68,7 +68,7 @@ impl<Id> Default for State<Id> {
             hover: HashMap::new(),
             drag: None,
             drag_lost: false,
-            first: 0,
+            first: None,
             ids: Vec::new(),
             active: None,
             tree_ids: Vec::new(),

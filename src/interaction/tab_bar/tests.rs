@@ -215,3 +215,22 @@ fn an_off_window_active_tab_is_scrolled_into_view() {
     h.relayout();
     assert!(h.tab_bounds(5).width > 0.0);
 }
+
+#[test]
+fn scroll_start_does_not_carry_over_to_another_list() {
+    // 先量出这个宽度能放下几个页签。
+    let probe = Harness::new(&(1..=12).collect::<Vec<u32>>(), Some(1), 120.0);
+    let visible = (0..12).filter(|i| probe.tab_bounds(*i).width > 0.0).count() as u32;
+    assert!(visible >= 2);
+    // 比可见数多一个:选中最后一个后,窗口从第 2 个页签开始。
+    let first_list: Vec<u32> = (1..=visible + 1).collect();
+    let mut h = Harness::new(&first_list, Some(1), 120.0);
+    h.active = Some(visible + 1);
+    h.relayout();
+    assert_eq!(h.tab_bounds(0).width, 0.0);
+    // 换成另一个项目的页签,选中项在旧窗口里也看得见。
+    h.ids = (101..=100 + visible + 1).collect();
+    h.active = Some(102);
+    h.relayout();
+    assert!(h.tab_bounds(0).width > 0.0, "新列表应从头开始显示");
+}

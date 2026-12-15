@@ -272,6 +272,12 @@ where
 
         let ids = self.ids();
         let state = tree.state.downcast_mut::<State<Id>>();
+        // 滚动起点按 ID 记:换项目、关掉起点页签时找不到它,回到最左。
+        let mut first = state
+            .first
+            .as_ref()
+            .and_then(|id| ids.iter().position(|other| other == id))
+            .unwrap_or(0);
         // 只在选中项或页签列表变化时把选中项滚入可见区,避免每帧抢滚动位置。
         if state.active != self.active || state.ids != ids {
             if let Some(target) = self
@@ -279,13 +285,13 @@ where
                 .as_ref()
                 .and_then(|active| ids.iter().position(|id| id == active))
             {
-                state.first = tab_window_reveal(&widths, TAB_GAP, available, state.first, target);
+                first = tab_window_reveal(&widths, TAB_GAP, available, first, target);
             }
             state.active = self.active.clone();
-            state.ids = ids;
+            state.ids = ids.clone();
         }
-        let window = tab_window(&widths, TAB_GAP, available, state.first);
-        state.first = window.first;
+        let window = tab_window(&widths, TAB_GAP, available, first);
+        state.first = ids.get(window.first).cloned();
 
         let mut x = 0.0;
         let tabs = measured
