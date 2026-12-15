@@ -234,3 +234,14 @@ fn scroll_start_does_not_carry_over_to_another_list() {
     h.relayout();
     assert!(h.tab_bounds(0).width > 0.0, "新列表应从头开始显示");
 }
+
+#[test]
+fn the_active_tab_stays_visible_when_the_bar_gets_narrower() {
+    let ids: Vec<u32> = (1..=8).collect();
+    let mut h = Harness::new(&ids, Some(8), 400.0);
+    assert!(h.tab_bounds(7).width > 0.0);
+    // 面板被拖窄:选中的页签没变,也必须仍然看得见。
+    h.width = 90.0;
+    h.relayout();
+    assert!(h.tab_bounds(7).width > 0.0, "选中页签被挤出了可见区");
+}

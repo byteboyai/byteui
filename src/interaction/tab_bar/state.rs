@@ -53,9 +53,6 @@ pub(crate) struct State<Id> {
     drag_lost: bool,
     /// 横向滚动的起始页签 ID;页签列表换了或它被关掉时回到最左。
     pub(crate) first: Option<Id>,
-    /// 上一次布局时的页签列表与选中项,变化时才自动滚入。
-    pub(crate) ids: Vec<Id>,
-    pub(crate) active: Option<Id>,
     /// 控件子树当前对应的页签顺序(`diff` 用来按 ID 重排)。
     pub(crate) tree_ids: Vec<Id>,
     /// 左键在哪个页签的 × 上按下;同一个 × 上松开才算关闭。
@@ -69,8 +66,6 @@ impl<Id> Default for State<Id> {
             drag: None,
             drag_lost: false,
             first: None,
-            ids: Vec::new(),
-            active: None,
             tree_ids: Vec::new(),
             pressed_close: None,
         }

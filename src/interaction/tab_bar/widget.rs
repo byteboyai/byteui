@@ -278,17 +278,14 @@ where
             .as_ref()
             .and_then(|id| ids.iter().position(|other| other == id))
             .unwrap_or(0);
-        // 只在选中项或页签列表变化时把选中项滚入可见区,避免每帧抢滚动位置。
-        if state.active != self.active || state.ids != ids {
-            if let Some(target) = self
-                .active
-                .as_ref()
-                .and_then(|active| ids.iter().position(|id| id == active))
-            {
-                first = tab_window_reveal(&widths, TAB_GAP, available, first, target);
-            }
-            state.active = self.active.clone();
-            state.ids = ids.clone();
+        // 没有手动滚动入口,选中页签必须始终看得见:每次布局都把它滚入可见区
+        // (已可见则起点不动)。面板被拖窄、标题变长同样会把它挤出去,不能只在选中项变化时处理。
+        if let Some(target) = self
+            .active
+            .as_ref()
+            .and_then(|active| ids.iter().position(|id| id == active))
+        {
+            first = tab_window_reveal(&widths, TAB_GAP, available, first, target);
         }
         let window = tab_window(&widths, TAB_GAP, available, first);
         state.first = ids.get(window.first).cloned();
