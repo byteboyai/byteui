@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+
+- 新增 `IconKind::Doubao`（取自豆包官网 CDN 官方头像，64² 位图 PNG，保留官方配色），供 Agent 选择器/会话列表识别豆包 CLI。
+- `IconKind` 首次支持位图资源：新增 `IconKind::is_raster()`；`icons::view` 对位图按原图渲染、不吃 SVG 配色滤镜；`native_menu::render_icon_pixmap` 对位图走 PNG 解码 + 最近邻缩放，不再只处理 SVG。`iced_widget` 因此打开 `image` feature。既有图标与公开签名不变。
+
 ## 0.5.5
 
 - `TabBar` 新增:鼠标滚轮/触控板横向滚动页签;拖拽页签到栏左右边缘时自动滚动;`fit_content(reserve_end)` 让栏宽按页签内容收缩,右侧紧跟的控件(如"新建标签"按钮)贴在最后一个页签后面。
@@ -29,9 +34,6 @@
 - 候选组合检查补齐 `dozer-file-io` 与 `dozer-git-runtime` 的同源映射，覆盖当前共享库依赖闭包。
 
 ## 未发布
-
-- 新增 `IconKind::Doubao`（取自豆包官网 CDN 官方头像，64² 位图 PNG，保留官方配色），供 Agent 选择器/会话列表识别豆包 CLI。
-- `IconKind` 首次支持位图资源：新增 `IconKind::is_raster()`；`icons::view` 对位图按原图渲染、不吃 SVG 配色滤镜；`native_menu::render_icon_pixmap` 对位图走 PNG 解码 + 最近邻缩放，不再只处理 SVG。`iced_widget` 因此打开 `image` feature。既有图标与公开签名不变。
 
 ## 0.5.0
 
