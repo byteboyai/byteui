@@ -7,6 +7,7 @@ use iced_widget::button;
 use iced_widget::container;
 use iced_widget::core::mouse;
 use iced_widget::core::{Border, Color, Element, Length};
+use iced_widget::image;
 use iced_widget::svg;
 use iced_widget::{Tooltip, text, tooltip};
 use std::borrow::Cow;
@@ -165,7 +166,8 @@ pub enum IconKind {
     /// 来源:Claude/CodeBuddy 取自 Simple Icons,OpenCode 取自其官网 favicon 并
     /// 归一化到 24×24;Codex 使用原始蓝紫渐变品牌 logo;
     /// Aider 使用官网 logo 的绿色发光字母 a,Goose 使用其明暗主题展翅剪影素材,
-    /// Qoder 使用官方描边 logo(由官方 PNG 经 potrace 矢量化,明暗各一份)。均为品牌标识,
+    /// Qoder 使用官方描边 logo(由官方 PNG 经 potrace 矢量化,明暗各一份);
+    /// Doubao 取自豆包官网 CDN 官方头像(红围巾短发女孩,位图 PNG)。均为品牌标识,
     /// 非 Lucide;仅供 Agent 身份识别。
     Claude,
     Codebuddy,
@@ -182,6 +184,9 @@ pub enum IconKind {
     QoderLight,
     /// Qoder(深色主题用白色描边 logo)。
     QoderDark,
+    /// Doubao(豆包官网 CDN 官方头像 `doubao_avatar_red_v2.png`,64² 位图 PNG,
+    /// 保留官方配色)。
+    Doubao,
     /// footbar CPU 段前缀图标(Lucide square-activity:圆角方框 + 折线,表活跃度)。
     SquareActivity,
     /// 群聊面板 rail 图标(Lucide square-sparkles:方框 + 星芒,表多 agent 协作)。
@@ -259,12 +264,19 @@ impl IconKind {
                 | Self::GooseDark
                 | Self::QoderLight
                 | Self::QoderDark
+                | Self::Doubao
         )
     }
 
-    /// 内嵌 SVG 原始字节。`pub` 供应用侧(如原生菜单)等跨 crate 消费
-    /// 方在运行时把同一份 Lucide SVG 栅格化成原生菜单图标(用 resvg/usvg),
-    /// 与 iced 侧 `view()` 的渲染共享同一份资源与着色语义。
+    /// 内嵌资源是否为位图(PNG)。位图标识不走 SVG 解析/着色管线,
+    /// `view()` 与原生菜单栅格化都要按图片处理。
+    pub const fn is_raster(self) -> bool {
+        matches!(self, Self::Doubao)
+    }
+
+    /// 内嵌资源原始字节(SVG 或 PNG,见 [`is_raster`](Self::is_raster))。
+    /// `pub` 供应用侧(如原生菜单)等跨 crate 消费方在运行时把同一份资源
+    /// 栅格化成原生菜单图标,与 iced 侧 `view()` 的渲染共享同一份资源与着色语义。
     pub fn bytes(self) -> &'static [u8] {
         match self {
             IconKind::ChevronLeft => include_bytes!("../../assets/icons/chevron-left.svg"),
@@ -351,6 +363,7 @@ impl IconKind {
             IconKind::GooseDark => include_bytes!("../../assets/icons/goose-dark.svg"),
             IconKind::QoderLight => include_bytes!("../../assets/icons/qoder-light.svg"),
             IconKind::QoderDark => include_bytes!("../../assets/icons/qoder-dark.svg"),
+            IconKind::Doubao => include_bytes!("../../assets/icons/doubao.png"),
             IconKind::SquareActivity => include_bytes!("../../assets/icons/square-activity.svg"),
             IconKind::SquareSparkles => {
                 include_bytes!("../../assets/icons/square-sparkles.svg")
@@ -398,6 +411,13 @@ pub fn view<'a, Message: 'a>(
 ) -> Element<'a, Message, iced_widget::Theme, iced_renderer::Renderer> {
     // 调用方传入的 `size` 应为 `icon_size` 的 token（已含全局 scale），
     // 本函数是纯渲染入口，不再二次乘 scale。
+    // 位图品牌标识(如 Doubao 头像)按图片原样渲染,不吃 SVG 颜色滤镜。
+    if kind.is_raster() {
+        return image(iced_widget::core::image::Handle::from_bytes(kind.bytes()))
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size))
+            .into();
+    }
     // Iced 的 SVG `color` 是整图滤镜，不能用于自带官方配色的品牌素材。
     let color = (!kind.preserves_original_color()).then_some(color);
 

@@ -30,6 +30,9 @@
 
 ## 未发布
 
+- 新增 `IconKind::Doubao`（取自豆包官网 CDN 官方头像，64² 位图 PNG，保留官方配色），供 Agent 选择器/会话列表识别豆包 CLI。
+- `IconKind` 首次支持位图资源：新增 `IconKind::is_raster()`；`icons::view` 对位图按原图渲染、不吃 SVG 配色滤镜；`native_menu::render_icon_pixmap` 对位图走 PNG 解码 + 最近邻缩放，不再只处理 SVG。`iced_widget` 因此打开 `image` feature。既有图标与公开签名不变。
+
 ## 0.5.0
 
 迁入 Dozer 与 Digger 原先各抄一份的页签 / 菜单部件(X1)。全部是**新增**,既有公开项签名不变;但有一处**行为变化**(见第一条)。

@@ -43,11 +43,15 @@ impl<Msg> Item<Msg> {
     }
 }
 
-/// 把内嵌 Lucide SVG(`IconKind::bytes()`)按给定颜色栅格化成
+/// 把内嵌图标资源(`IconKind::bytes()`)按给定颜色栅格化成
 /// `size_px × size_px` 的位图——普通符号图标把 alpha 通道当遮罩、RGB 统一
-/// 替换成 `color`;自带官方配色的品牌图标保留 SVG 原色。纯函数,不碰
-/// AppKit,可在任何线程/CI 里跑。
+/// 替换成 `color`;自带官方配色的品牌图标保留原色。位图 PNG 直接解码后
+/// 最近邻缩放到目标尺寸。纯函数,不碰 AppKit,可在任何线程/CI 里跑。
 fn render_icon_pixmap(kind: IconKind, color: Color, size_px: u32) -> tiny_skia::Pixmap {
+    if kind.is_raster() {
+        let src = tiny_skia::Pixmap::decode_png(kind.bytes()).expect("内嵌 PNG 图标资源必须能解码");
+        return fit_pixmap_nearest(&src, size_px);
+    }
     let opt = usvg::Options::default();
     let tree = usvg::Tree::from_data(kind.bytes(), &opt).expect("内嵌 Lucide SVG 资源必须能解析");
     let native_size = tree.size().to_int_size();
@@ -77,6 +81,22 @@ fn render_icon_pixmap(kind: IconKind, color: Color, size_px: u32) -> tiny_skia::
         .expect("premultiply 计算结果 r/g/b <= a 恒成立");
     }
     pixmap
+}
+
+/// 最近邻把源位图缩放到 `size_px × size_px` 方图(原生菜单图标尺寸很小,
+/// 不需要双线性;源资源本身已是方图)。
+fn fit_pixmap_nearest(src: &tiny_skia::Pixmap, size_px: u32) -> tiny_skia::Pixmap {
+    let mut dst = tiny_skia::Pixmap::new(size_px, size_px).expect("size_px 非零");
+    let (sw, sh) = (src.width(), src.height());
+    for dy in 0..size_px {
+        for dx in 0..size_px {
+            let sx = ((dx as f32 * sw as f32 / size_px as f32) as u32).min(sw - 1);
+            let sy = ((dy as f32 * sh as f32 / size_px as f32) as u32).min(sh - 1);
+            let sample = src.pixel(sx, sy).expect("源像素在界内");
+            dst.pixels_mut()[dy as usize * size_px as usize + dx as usize] = sample;
+        }
+    }
+    dst
 }
 
 /// 一次菜单弹出期间,自定义 item view 的 `mouseUp:` 覆写把"选中了第几项"
