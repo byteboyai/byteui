@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.9
+
+- 新增 `IconKind::Send`（Lucide `send`：纸飞机），供 Todo 任务详情状态菜单里的“发送给 Agent”项使用。
+
 ## 0.5.8
 
 - 新增 `IconKind::Import`（Lucide `import`：向下箭头进入托盘），供项目面板共享记忆的“导入已有记忆”按钮使用。
