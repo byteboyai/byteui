@@ -388,3 +388,22 @@ fn a_close_press_without_moving_onto_it_only_selects() {
     let got = h.send(left_press(), at);
     assert_eq!(got, vec![TabBarEvent::Select(2)]);
 }
+
+#[test]
+fn a_tinted_tab_keeps_its_colour_whatever_the_hover() {
+    let tint = iced_widget::core::Color::from_rgb(1.0, 0.0, 0.0);
+    let tabs: Vec<Tab<'static, u32, Ev, ()>> = [1u32, 2]
+        .into_iter()
+        .map(|id| Tab {
+            id,
+            title: format!("tab {id}"),
+            prefix: None,
+            suffix: None,
+            closable: true,
+        })
+        .collect();
+    let bar = TabBar::new(tabs, Some(1), |event| event).title_tints(vec![(2, tint)]);
+    assert_eq!(bar.title_color_of(1, false, 0.0), tint);
+    assert_eq!(bar.title_color_of(1, true, 1.0), tint);
+    assert_ne!(bar.title_color_of(0, true, 0.0), tint);
+}

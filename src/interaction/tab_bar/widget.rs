@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use iced_widget::core::widget::{Operation, Tree, tree};
 use iced_widget::core::{
-    Clipboard, Element, Event, Font, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget,
-    layout, mouse, overlay, renderer, text as core_text, window,
+    Clipboard, Color, Element, Event, Font, Layout, Length, Point, Rectangle, Shell, Size, Vector,
+    Widget, layout, mouse, overlay, renderer, text as core_text, window,
 };
 use iced_widget::{Space, container, text};
 
@@ -73,6 +73,8 @@ where
     epoch: u64,
     /// `Some(reserve)`:宽度按页签内容收缩,并在右端留出 `reserve` 像素给紧跟其后的控件。
     fit_reserve: Option<f32>,
+    /// 标题固定用指定颜色的页签。
+    tints: Vec<(Id, Color)>,
 }
 
 impl<'a, Id, M, F, R> TabBar<'a, Id, M, F, R>
@@ -124,7 +126,22 @@ where
             on_event,
             epoch: 0,
             fit_reserve: None,
+            tints: Vec::new(),
         }
+    }
+
+    /// 这些页签的标题固定用给定颜色(不随选中与悬停变化),用来标出需要注意的页签。
+    pub fn title_tints(mut self, tints: Vec<(Id, Color)>) -> Self {
+        self.tints = tints;
+        self
+    }
+
+    pub(super) fn title_color_of(&self, index: usize, active: bool, hover: f32) -> Color {
+        let id = &self.tabs[index].id;
+        self.tints
+            .iter()
+            .find(|(tinted, _)| tinted == id)
+            .map_or_else(|| title_color(active, hover), |(_, color)| *color)
     }
 
     /// 宿主在别处(如原生网页视图上)收到松手时递增,控件据此结束拖拽。
@@ -634,7 +651,7 @@ where
                         continue;
                     }
                     let text_color = match slot {
-                        TITLE => title_color(active, title_t),
+                        TITLE => self.title_color_of(index, active, title_t),
                         CLOSE => close_color(hover, close_t),
                         _ => style.text_color,
                     };

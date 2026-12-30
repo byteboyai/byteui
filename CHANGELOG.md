@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.10
+
+- `TabBar::title_tints`:让指定页签的标题固定用某个颜色(用来标出需要用户处理的页签)。只新增方法,既有用法不变。
+
 ## 0.5.9
 
 - 新增 `IconKind::Send`（Lucide `send`：纸飞机），供 Todo 任务详情状态菜单里的“发送给 Agent”项使用。
